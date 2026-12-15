@@ -29,29 +29,64 @@
   }
   function loginUI(note) {
     return new Promise(function (resolve) {
-      var g = el('<div id="gate"><form class="gcard" autocomplete="on"><div class="gbadge">MMD</div><h1>Materials Management Division</h1>' +
-        '<div class="gsub">Log in</div>' +
-        '<label>Username</label><input id="lg-u" required autocomplete="username" autocapitalize="none" spellcheck="false">' +
-        '<label>Password</label><input id="lg-p" type="password" required autocomplete="current-password">' +
-        '<p class="gnote" id="lg-e" role="alert" style="min-height:1.4em;margin:12px 0 0;color:#ff9b8f"></p>' +
-        '<button class="btn pri" type="submit" style="margin-top:8px">Log in</button></form></div>');
-      document.body.appendChild(g);
-      var $ = function (s) { return g.querySelector(s); }, err = $('#lg-e');
-      if (note) err.textContent = note;
-      $('#lg-u').focus();
-      $('form').onsubmit = async function (ev) {
-        ev.preventDefault(); err.textContent = '';
-        var btn = $('button'); btn.disabled = true;
-        try {
-          var r = await sb.auth.signInWithPassword({ email: emailOf($('#lg-u').value), password: $('#lg-p').value });
-          if (r.error) { err.textContent = /invalid/i.test(r.error.message) ? 'Wrong username or password.' : r.error.message; $('#lg-p').value = ''; return; }
-          var p = await loadProfile(r.data.user.id);
-          if (p.error) { await sb.auth.signOut(); err.textContent = p.error; $('#lg-p').value = ''; return; }
-          g.classList.add('out'); setTimeout(function () { g.remove(); }, 250);
-          resolve(p.me);
-        } catch (e) { err.textContent = 'Cannot reach the server. Check your connection.'; }
-        finally { btn.disabled = false; }
+      var g = document.createElement('div'); g.id = 'gate'; document.body.appendChild(g);
+      var U = '<label>Username</label><input id="f-u" required autocomplete="username" autocapitalize="none" spellcheck="false">';
+      var MODES = {
+        login: { t: 'Log in', b: 'Log in', f: U + '<label>Password</label><input id="f-p" type="password" required autocomplete="current-password">' },
+        signup: { t: 'Create account', b: 'Create account',
+          f: '<label>Your full name</label><input id="f-n" required maxlength="80" autocomplete="name">' +
+             '<label>Choose a username</label><input id="f-u" required pattern="[A-Za-z0-9._\\-]{3,40}" title="3 to 40 letters, numbers, dots, dashes or underscores" autocomplete="username" autocapitalize="none" spellcheck="false">' +
+             '<label>Password (at least 8 characters)</label><input id="f-p" type="password" required minlength="8" autocomplete="new-password">' +
+             '<label>Repeat the password</label><input id="f-p2" type="password" required autocomplete="new-password">' +
+             '<p class="gnote" style="margin:10px 0 0;color:#e8ecef">An admin must approve your account before you can log in.</p>' },
+        forgot: { t: 'Forgot password', b: 'Tell an admin',
+          f: '<p class="gnote" style="margin:0 0 6px;color:#e8ecef">Type your username. An admin will see your request and set a new password for you.</p>' + U }
       };
+      var link = function (m, t) { return '<a href="#" data-m="' + m + '" style="color:#cbd5ff;text-decoration:underline">' + t + '</a>'; };
+      function show(mode, msg, good) {
+        var d = MODES[mode];
+        g.innerHTML = '<form class="gcard" autocomplete="on"><div class="gbadge">MMD</div><h1>Materials Management Division</h1><div class="gsub">' + d.t + '</div>' + d.f +
+          '<p class="gnote" id="f-e" role="alert" style="min-height:1.4em;margin:12px 0 0"></p>' +
+          '<button class="btn pri" type="submit" style="margin-top:8px">' + d.b + '</button>' +
+          '<p class="gnote">' + (mode === 'login' ? link('signup', 'Create account') + ' &nbsp;&middot;&nbsp; ' + link('forgot', 'Forgot password?') : link('login', 'Back to log in')) + '</p></form>';
+        var $ = function (q) { return g.querySelector(q); }, err = $('#f-e');
+        err.style.color = good ? '#9be7a6' : '#ff9b8f'; if (msg) err.textContent = msg;
+        Array.prototype.forEach.call(g.querySelectorAll('a[data-m]'), function (a) { a.onclick = function (ev) { ev.preventDefault(); show(a.getAttribute('data-m')); }; });
+        $('#f-u').focus();
+        $('form').onsubmit = async function (ev) {
+          ev.preventDefault(); err.style.color = '#ff9b8f'; err.textContent = '';
+          var btn = $('button'); btn.disabled = true;
+          var u = $('#f-u').value.trim();
+          try {
+            if (mode === 'login') {
+              var r = await sb.auth.signInWithPassword({ email: emailOf(u), password: $('#f-p').value });
+              if (r.error) { err.textContent = /invalid/i.test(r.error.message) ? 'Wrong username or password.' : r.error.message; $('#f-p').value = ''; return; }
+              var p = await loadProfile(r.data.user.id);
+              if (p.error) { await sb.auth.signOut(); err.textContent = p.error; $('#f-p').value = ''; return; }
+              g.classList.add('out'); setTimeout(function () { g.remove(); }, 250);
+              resolve(p.me);
+            } else if (mode === 'signup') {
+              var pw = $('#f-p').value;
+              if (pw !== $('#f-p2').value) { err.textContent = 'The two passwords do not match.'; return; }
+              if (pw.length < 8) { err.textContent = 'The password must be at least 8 characters.'; return; }
+              if (!/^[A-Za-z0-9._-]{3,40}$/.test(u)) { err.textContent = 'The username needs 3 to 40 letters, numbers, dots, dashes or underscores.'; return; }
+              var s2 = await sb.auth.signUp({ email: emailOf(u), password: pw, options: { data: { name: $('#f-n').value.trim() } } });
+              if (s2.error) {
+                var m = s2.error.message || '';
+                err.textContent = /already|registered|exists/i.test(m) ? 'That username is already taken.' : /signups?.*(not allowed|disabled)|not allowed/i.test(m) ? 'Creating accounts is turned off. Ask an admin.' : m;
+                return;
+              }
+              try { await sb.auth.signOut(); } catch (e2) {}
+              show('login', 'Account created. An admin must approve it before you can log in. Ask your admin to enable it.', true);
+            } else {
+              try { await sb.rpc('request_password_reset', { p_username: u }); } catch (e3) {}
+              show('login', 'Request sent. Ask your admin to set a new password for you, then log in with it.', true);
+            }
+          } catch (e) { err.textContent = 'Cannot reach the server. Check your connection.'; }
+          finally { btn.disabled = false; }
+        };
+      }
+      show('login', note);
     });
   }
   function boot() {
@@ -106,15 +141,15 @@
     seq = cursor;
   }
   async function pullProfiles(changed) {
-    var r = await sb.from('profiles').select('id,username,name,role,disabled,seen');
+    var r = await sb.from('profiles').select('id,username,name,role,disabled,seen,reset_requested');
     if (r.error) throw r.error;
     var m = coll('users'), list = changed.get('users') || [], seen = {};
     (r.data || []).forEach(function (p) {
       seen[p.id] = 1; PROF[p.id] = { name: p.name || p.username };
-      var d = { role: p.role, seen: asMs(p.seen), disabled: !!p.disabled };
+      var d = { role: p.role, seen: asMs(p.seen), disabled: !!p.disabled, reset: asMs(p.reset_requested) };
       var old = m.get(p.id);
       if (!old) { m.set(p.id, d); list.push({ type: 'added', doc: mkdoc(p.id, d) }); }
-      else if (old.role !== d.role || old.disabled !== d.disabled || old.seen !== d.seen) { m.set(p.id, d); list.push({ type: 'modified', doc: mkdoc(p.id, d) }); }
+      else if (old.role !== d.role || old.disabled !== d.disabled || old.seen !== d.seen || old.reset !== d.reset) { m.set(p.id, d); list.push({ type: 'modified', doc: mkdoc(p.id, d) }); }
     });
     Array.from(m.keys()).forEach(function (id) { if (!seen[id]) { list.push({ type: 'removed', doc: mkdoc(id, m.get(id)) }); m.delete(id); } });
     if (list.length) changed.set('users', list);
