@@ -13,7 +13,8 @@ create table if not exists public.profiles (
   created   timestamptz not null default now()
 );
 
-create unique index if not exists profiles_username_lower on public.profiles (lower(username));
+alter table public.profiles add column if not exists reset_requested timestamptz;
+drop index if exists public.profiles_username_lower;   -- people are now identified by email
 
 create sequence if not exists public.docs_seq;
 create table if not exists public.docs (
@@ -97,7 +98,7 @@ language plpgsql security definer set search_path = public as $$
 declare n int; un text; nm text; nr text;
 begin
   select count(*) into n from public.profiles;
-  un := split_part(new.email, '@', 1);
+  un := new.email;
   nm := coalesce(nullif(new.raw_user_meta_data ->> 'name', ''), un);
   select data ->> 'nr' into nr from public.docs where c = 'settings' and id = 'main' and not deleted;
   insert into public.profiles(id, username, name, role, disabled)
@@ -167,3 +168,13 @@ revoke all on function public.auth_role() from public, anon;
 grant execute on function public.auth_role() to authenticated;
 revoke all on function public.jsonb_deep_merge(jsonb, jsonb) from public, anon;
 grant execute on function public.jsonb_deep_merge(jsonb, jsonb) to authenticated;
+
+-- ============ "Forgot password": lets someone ask an admin for a reset (no email needed) ============
+create or replace function public.request_password_reset(p_username text) returns void
+language sql security definer set search_path = public as $$
+  update public.profiles set reset_requested = now()
+  where lower(username) = lower(trim(p_username))
+    and (reset_requested is null or reset_requested < now() - interval '1 minute');
+$$;
+revoke all on function public.request_password_reset(text) from public;
+grant execute on function public.request_password_reset(text) to anon, authenticated;

@@ -30,37 +30,51 @@
   function loginUI(note) {
     return new Promise(function (resolve) {
       var g = document.createElement('div'); g.id = 'gate'; document.body.appendChild(g);
-      var U = '<label>Username</label><input id="f-u" required autocomplete="username" autocapitalize="none" spellcheck="false">';
+      var ctx = {};
+      var PW2 = '<label>Password (at least 8 characters)</label><input id="f-p" type="password" required minlength="8" autocomplete="new-password">' +
+                '<label>Repeat the password</label><input id="f-p2" type="password" required autocomplete="new-password">';
       var MODES = {
-        login: { t: 'Log in', b: 'Log in', f: U + '<label>Password</label><input id="f-p" type="password" required autocomplete="current-password">' },
+        login: { t: 'Log in', b: 'Log in',
+          f: '<label>Email or username</label><input id="f-u" required autocomplete="username" autocapitalize="none" spellcheck="false">' +
+             '<label>Password</label><input id="f-p" type="password" required autocomplete="current-password">' },
         signup: { t: 'Create account', b: 'Create account',
           f: '<label>Your full name</label><input id="f-n" required maxlength="80" autocomplete="name">' +
-             '<label>Choose a username</label><input id="f-u" required pattern="[A-Za-z0-9._\\-]{3,40}" title="3 to 40 letters, numbers, dots, dashes or underscores" autocomplete="username" autocapitalize="none" spellcheck="false">' +
-             '<label>Password (at least 8 characters)</label><input id="f-p" type="password" required minlength="8" autocomplete="new-password">' +
-             '<label>Repeat the password</label><input id="f-p2" type="password" required autocomplete="new-password">' +
+             '<label>Your email (for example your Gmail address)</label><input id="f-u" type="email" required autocomplete="email" autocapitalize="none" spellcheck="false">' + PW2 +
              '<p class="gnote" style="margin:10px 0 0;color:#e8ecef">An admin must approve your account before you can log in.</p>' },
-        forgot: { t: 'Forgot password', b: 'Tell an admin',
-          f: '<p class="gnote" style="margin:0 0 6px;color:#e8ecef">Type your username. An admin will see your request and set a new password for you.</p>' + U }
+        forgot: { t: 'Forgot password', b: 'Send code',
+          f: '<p class="gnote" style="margin:0 0 6px;color:#e8ecef">Type the email address of your account. We will send a code to it.</p>' +
+             '<label>Email</label><input id="f-u" type="email" required autocomplete="email" autocapitalize="none" spellcheck="false">' },
+        reset: { t: 'Enter your code', b: 'Change password',
+          f: '<label>Code from the email</label><input id="f-c" required inputmode="numeric" autocomplete="one-time-code" maxlength="10" pattern="[0-9]{6,10}">' +
+             '<label>New password (at least 8 characters)</label><input id="f-p" type="password" required minlength="8" autocomplete="new-password">' +
+             '<label>Repeat the new password</label><input id="f-p2" type="password" required autocomplete="new-password">' }
       };
       var link = function (m, t) { return '<a href="#" data-m="' + m + '" style="color:#cbd5ff;text-decoration:underline">' + t + '</a>'; };
+      var LINKS = {
+        login: link('signup', 'Create account') + ' &nbsp;&middot;&nbsp; ' + link('forgot', 'Forgot password?'),
+        signup: link('login', 'Back to log in'),
+        forgot: link('login', 'Back to log in'),
+        reset: link('forgot', 'Send a new code') + ' &nbsp;&middot;&nbsp; ' + link('login', 'Back to log in')
+      };
       function show(mode, msg, good) {
         var d = MODES[mode];
         g.innerHTML = '<form class="gcard" autocomplete="on"><div class="gbadge">MMD</div><h1>Materials Management Division</h1><div class="gsub">' + d.t + '</div>' + d.f +
           '<p class="gnote" id="f-e" role="alert" style="min-height:1.4em;margin:12px 0 0"></p>' +
           '<button class="btn pri" type="submit" style="margin-top:8px">' + d.b + '</button>' +
-          '<p class="gnote">' + (mode === 'login' ? link('signup', 'Create account') + ' &nbsp;&middot;&nbsp; ' + link('forgot', 'Forgot password?') : link('login', 'Back to log in')) + '</p></form>';
+          '<p class="gnote">' + LINKS[mode] + '</p></form>';
         var $ = function (q) { return g.querySelector(q); }, err = $('#f-e');
         err.style.color = good ? '#9be7a6' : '#ff9b8f'; if (msg) err.textContent = msg;
         Array.prototype.forEach.call(g.querySelectorAll('a[data-m]'), function (a) { a.onclick = function (ev) { ev.preventDefault(); show(a.getAttribute('data-m')); }; });
-        $('#f-u').focus();
+        if (mode === 'forgot' && ctx.email) $('#f-u').value = ctx.email;
+        ($('#f-u') || $('#f-c')).focus();
         $('form').onsubmit = async function (ev) {
           ev.preventDefault(); err.style.color = '#ff9b8f'; err.textContent = '';
           var btn = $('button'); btn.disabled = true;
-          var u = $('#f-u').value.trim();
+          var u = ($('#f-u') || { value: '' }).value.trim();
           try {
             if (mode === 'login') {
               var r = await sb.auth.signInWithPassword({ email: emailOf(u), password: $('#f-p').value });
-              if (r.error) { err.textContent = /invalid/i.test(r.error.message) ? 'Wrong username or password.' : r.error.message; $('#f-p').value = ''; return; }
+              if (r.error) { err.textContent = /invalid/i.test(r.error.message) ? 'Wrong email, username or password.' : r.error.message; $('#f-p').value = ''; return; }
               var p = await loadProfile(r.data.user.id);
               if (p.error) { await sb.auth.signOut(); err.textContent = p.error; $('#f-p').value = ''; return; }
               g.classList.add('out'); setTimeout(function () { g.remove(); }, 250);
@@ -69,18 +83,33 @@
               var pw = $('#f-p').value;
               if (pw !== $('#f-p2').value) { err.textContent = 'The two passwords do not match.'; return; }
               if (pw.length < 8) { err.textContent = 'The password must be at least 8 characters.'; return; }
-              if (!/^[A-Za-z0-9._-]{3,40}$/.test(u)) { err.textContent = 'The username needs 3 to 40 letters, numbers, dots, dashes or underscores.'; return; }
-              var s2 = await sb.auth.signUp({ email: emailOf(u), password: pw, options: { data: { name: $('#f-n').value.trim() } } });
+              if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u)) { err.textContent = 'Type a valid email address.'; return; }
+              var s2 = await sb.auth.signUp({ email: u.toLowerCase(), password: pw, options: { data: { name: $('#f-n').value.trim() } } });
               if (s2.error) {
                 var m = s2.error.message || '';
-                err.textContent = /already|registered|exists/i.test(m) ? 'That username is already taken.' : /signups?.*(not allowed|disabled)|not allowed/i.test(m) ? 'Creating accounts is turned off. Ask an admin.' : m;
+                err.textContent = /already|registered|exists/i.test(m) ? 'That email already has an account.' : /signups?.*(not allowed|disabled)|not allowed/i.test(m) ? 'Creating accounts is turned off. Ask an admin.' : m;
                 return;
               }
               try { await sb.auth.signOut(); } catch (e2) {}
               show('login', 'Account created. An admin must approve it before you can log in. Ask your admin to enable it.', true);
+            } else if (mode === 'forgot') {
+              var em = u.toLowerCase(), dom = '@' + (CFG.EMAIL_DOMAIN || 'mmd.local');
+              if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { err.textContent = 'Type a valid email address.'; return; }
+              if (em.slice(-dom.length) === dom) { err.textContent = 'This account has no real email address. Ask your admin to reset your password.'; return; }
+              var rr = await sb.auth.resetPasswordForEmail(em);
+              if (rr.error) { err.textContent = /rate|second|too many|limit/i.test(rr.error.message) ? 'Please wait a minute, then ask for a new code.' : rr.error.message; return; }
+              ctx.email = em;
+              show('reset', 'If that email has an account, a code was sent. It can take a minute. Check the Spam folder too.', true);
             } else {
-              try { await sb.rpc('request_password_reset', { p_username: u }); } catch (e3) {}
-              show('login', 'Request sent. Ask your admin to set a new password for you, then log in with it.', true);
+              var code = $('#f-c').value.replace(/\s/g, ''), np = $('#f-p').value;
+              if (np !== $('#f-p2').value) { err.textContent = 'The two passwords do not match.'; return; }
+              if (np.length < 8) { err.textContent = 'The password must be at least 8 characters.'; return; }
+              var v = await sb.auth.verifyOtp({ email: ctx.email, token: code, type: 'recovery' });
+              if (v.error) { err.textContent = 'That code is wrong or has expired. Check it, or press "Send a new code".'; return; }
+              var up = await sb.auth.updateUser({ password: np });
+              try { await sb.auth.signOut(); } catch (e4) {}
+              if (up.error) { err.textContent = up.error.message; return; }
+              show('login', 'Password changed. Log in with your new password.', true);
             }
           } catch (e) { err.textContent = 'Cannot reach the server. Check your connection.'; }
           finally { btn.disabled = false; }

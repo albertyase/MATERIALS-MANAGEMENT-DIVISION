@@ -27,14 +27,17 @@ PART 1 - SUPABASE (the database and logins)
    to me.
 3. Open  Authentication  and check these two settings:
      - Email provider: turn OFF "Confirm email".
-     - Sign-ups: turn OFF "Allow new users to sign up".
-   (This keeps strangers from creating accounts.)
+     - Sign-ups: turn ON "Allow new users to sign up".
+   (New people can ask for an account on the login page. Their account stays
+   locked until an admin presses Enable, so a stranger sees nothing.)
 4. Create YOUR account first:
      Authentication > Users > Add user > Create new user
-       Email:    yourname@mmd.local      (any username before the @)
+       Email:    your real email, for example yourname@gmail.com
        Password: choose a strong password
        Tick "Auto Confirm User", then Create.
    The very first account becomes the Admin automatically.
+   Use a REAL email you can open (such as Gmail). It is how you get a code if
+   you ever forget your password.
 5. Open  Project Settings > API  (or "Data API"). Copy two values:
      - Project URL            (looks like https://abcdxyz.supabase.co)
      - the "anon" "public" key
@@ -55,8 +58,7 @@ PART 2 - GITHUB (the website)
    "Deploy from a branch", pick the main branch and the / (root) folder, Save.
 5. After a minute it shows your address, like
       https://YOURNAME.github.io/mmd-assets/
-   Open it, and log in with your username (just the part before @mmd.local)
-   and your password.
+   Open it, and log in with your email and your password.
 
 
 PART 3 - LET ADMINS ADD STAFF INSIDE THE APP (Edge Function)
@@ -74,17 +76,76 @@ Only if you changed EMAIL_DOMAIN in config.js from mmd.local: also add a secret
 named EMAIL_DOMAIN with the same value (Edge Functions > Secrets).
 (Command line alternative:  supabase functions deploy admin-users )
 
+PART 4 - EMAIL CODES FOR "FORGOT PASSWORD" (Gmail)
+When someone presses "Forgot password?", the app emails them a code. For that to
+work, Supabase must be able to send email, and the account must have a real
+email address.
+
+A) Make a Gmail "App password" (the sender)
+   1. Sign in to the Gmail account that will send the codes (use a dedicated
+      one, for example mmd.assets.noreply@gmail.com).
+   2. Google Account > Security > turn on 2-Step Verification.
+   3. Google Account > Security > App passwords (search for "App passwords"),
+      create one named "Supabase" and copy the 16-letter password.
+B) Tell Supabase to send mail through Gmail
+   1. Supabase > Authentication > Emails > SMTP Settings (the name may differ),
+      turn on "Enable custom SMTP".
+   2. Sender email: the Gmail address.   Sender name: MMD Assets
+   3. Host: smtp.gmail.com   Port: 465
+   4. Username: the full Gmail address.  Password: the 16-letter app password.
+   5. Save.
+   (Without custom SMTP, Supabase's built-in email is very limited and may only
+   send to your own team, so codes would not reach your staff.)
+C) Make the email show the code
+   1. Supabase > Authentication > Emails > Templates > "Reset Password".
+   2. Replace the message with:
+        <h2>Your MMD Assets code</h2>
+        <p>Your code is: <b>{{ .Token }}</b></p>
+        <p>It expires soon. If you did not ask for it, ignore this email.</p>
+   3. Save.
+D) Test it: log out, press "Forgot password?", type your email, press Send code,
+   open the email, type the code with a new password.
+
+Good to know:
+- Accounts need a real email. Staff log in with their email (or a username if
+  the account was made the old way, as name@mmd.local).
+- Old accounts ending in @mmd.local have no real mailbox, so they cannot get a
+  code. An admin presses "Reset password" on the Users page for them.
+- Gmail limits how many emails per day a normal account can send. That is
+  plenty for a team, but codes can be delayed if you send hundreds.
+- If codes go to Spam, ask staff to mark them "Not spam".
+
 ADDING STAFF (inside the app, once Part 3 is done)
-1. Log in as an admin and open  Users > Add user.
-2. Type their full name, a username, a role and a first password, then Create.
-     Viewer = look only      Editor = add, edit, check out/in, import
-     Admin  = everything, including delete, settings and managing users
-3. Give the person their username and password. They log in with the username
-   and can change the password under "My account".
-Forgot a password: an admin opens Users and presses "Reset password".
+There are two ways. Use either one.
+
+A) The admin creates the account
+   1. Log in as an admin and open  Users > Add user.
+   2. Type their full name, their EMAIL, a role and a first password, then Create.
+   3. Give the person their email and password.
+
+B) The person asks for an account
+   1. On the login page the person presses "Create account", types their full
+      name, their email and a password, and presses Create account.
+   2. The admin sees a number on "Users" in the menu. Open Users, find the new
+      person marked "(waiting or disabled)", check the name, press Enable and
+      choose a role.
+   3. Tell the person they can log in now.
+
+Roles:  Viewer = look only
+        Editor = add, edit, check out/in, import
+        Admin  = everything, including delete, settings and managing users
+Staff can change their own password under "My account".
+
+FORGOT PASSWORD
+1. On the login page press "Forgot password?" and type the account's email.
+2. Open the email, copy the code, type it with a new password, and press
+   Change password. Then log in with the new password.
+3. If there is no code (old @mmd.local account, or email not set up), an admin
+   presses Reset password on the Users page and gives a new one.
+
 To stop someone logging in: press Disable on the Users page (Enable brings
-them back).
-(Your own first admin account is the only one made in the Supabase dashboard.)
+them back). Your own first admin account is the only one made in the
+Supabase dashboard.
 
 
 MOVING YOUR DATA IN
@@ -107,8 +168,11 @@ GOOD TO KNOW
   Check Supabase's current free plan rules before relying on it for daily work.
 - If the login page says "Almost ready", config.js still has the placeholder
   values.
-- "Wrong username or password": check that the email in Supabase is exactly
-  username@mmd.local and that "Auto Confirm User" was ticked.
-- "Waiting for an admin to enable it": the account was made outside the app.
-  An admin presses Enable on the Users page.
+- "Wrong email, username or password": check the spelling. In Supabase open
+  Authentication > Users and check the email, and that "Auto Confirm User" was
+  ticked.
+- "Waiting for an admin to enable it": a new account must be approved. An admin
+  presses Enable on the Users page.
+- "Creating accounts is turned off": switch ON "Allow new users to sign up" in
+  Supabase Authentication.
 - "The admin-users function is not set up yet": do Part 3.
